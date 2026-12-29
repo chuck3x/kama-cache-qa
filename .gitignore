@@ -1,0 +1,25 @@
+# Build artifacts
+build/
+build-*/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.exe
+*.out
+
+# Python / QA
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+qa/reports/
+allure-results/
+allure-report/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

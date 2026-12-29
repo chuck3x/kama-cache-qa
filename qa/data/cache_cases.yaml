@@ -1,0 +1,26 @@
+valid_kv_cases:
+  - id: ascii_basic
+    key: "user_1001"
+    value: "alice"
+  - id: utf8_chinese
+    key: "城市_武汉"
+    value: "华中科技大学光谷主校区"
+  - id: special_key_chars
+    key: "ns/item 1:test"
+    value: "value-with-spaces"
+  - id: json_escape_chars
+    key: "escape_case"
+    value: "line1\n\"quoted\"\\backslash\tend"
+  - id: empty_value
+    key: "empty_val"
+    value: ""
+
+invalid_ttl_cases:
+  - id: negative_ttl
+    ttl_ms: "-100"
+  - id: non_numeric_ttl
+    ttl_ms: "abc"
+  - id: float_ttl
+    ttl_ms: "12.5"
+  - id: huge_ttl
+    ttl_ms: "9999999999999"
