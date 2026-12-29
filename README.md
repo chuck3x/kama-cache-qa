@@ -1,5 +1,7 @@
 # kama-cache-qa
 
+[![CI - Build, Sanitizers, QA & Load Test](https://github.com/chuck3x/kama-cache-qa/actions/workflows/ci.yml/badge.svg)](https://github.com/chuck3x/kama-cache-qa/actions/runs/52475793358)
+
 > 面向后端与测试开发的闭环实战项目：**现代 C++17 高并发分片缓存服务（LRU / LFU / ARC + TTL）** + **全链路自动化测试与 CI/CD 体系（GoogleTest + ASan/UBSan/TSan + Pytest + Allure + Locust + GitHub Actions）**。
 >
 > 设计参考：[youngyangyang04/KamaCache](https://github.com/youngyangyang04/KamaCache) 的多策略缓存与分片并发思路；本仓库代码独立实现，扩展了 TTL 过期清理、零依赖 HTTP/1.1 服务、基准评测工具与多层自动化质量保障闭环。
@@ -87,11 +89,40 @@ docker run --rm -p 8080:8080 kama-cache-qa:latest
 
 ---
 
-## 实测结果（待推送 GitHub Actions 后填入真实数据）
+## 实测结果（GitHub Actions `ubuntu-latest` 实测）
 
-> 下面表格将在首次 CI 运行完成后用 `$GITHUB_STEP_SUMMARY` 中的真实输出替换，禁止提前编造。
+> 数据来源：[Actions Run #52475793358](https://github.com/chuck3x/kama-cache-qa/actions/runs/52475793358)（Commit `a891266`，3 个 Job 全部绿灯，总耗时 `2m 30s`）。
 
-- GoogleTest 用例通过数：`[待实测]`（ASan/UBSan & TSan）
-- Pytest 接口/健壮性用例通过数：`[待实测]`
-- Locust 压测 RPS / P95 / P99 / 错误率：`[待实测]`
-- `cache_bench` 命中率与分片吞吐对比：`[待实测]`
+### 1. 测试与 Sanitizer 检查
+- **C++ GoogleTest + ASan / UBSan / LSan**：`12/12` 通过（`0.71s`，开启 `detect_leaks=1` 与 `-Wall -Wextra -Werror -Wpedantic`，0 告警 / 0 泄漏 / 0 未定义行为）。
+- **C++ GoogleTest + TSan**：`12/12` 通过（`0.61s`，0 数据竞争）。
+- **Pytest 接口与健壮性回归**：`21/21` 通过（`1.08s`），已归档 `qa-reports` Artifact（含 Allure 原始结果、JUnit XML、Locust CSV 与 `server.log`，共 69 个文件 / 36.7 KB）。
+
+### 2. 淘汰策略命中率对比（`capacity=200`, `ops=100,000`）
+
+| Policy | Uniform (%) | Zipf alpha=1.1 (%) | Hot-Set + Scan (%) |
+| :--- | :---: | :---: | :---: |
+| `lru` | 19.95 | 77.32 | 59.88 |
+| `lfu` | 20.31 | **81.64** (+4.32pp) | 74.81 (+14.93pp) |
+| `arc` | 20.00 | 80.12 (+2.80pp) | **74.82** (+14.94pp) |
+
+### 3. 分片并发吞吐对比（Sharded LRU，`capacity=4096`, `threads=4`, 80% GET / 20% PUT）
+
+| Shards | Throughput (ops/sec) | 相对单锁加速比 |
+| :---: | :---: | :---: |
+| 1 | 4,207,064 | 1.00× |
+| 4 | 7,502,544 | 1.78× |
+| 8 | 10,985,562 | 2.61× |
+| 16 | **15,230,109** | **3.62×** |
+
+### 4. Locust 混合读写压测（`-u 20 -r 5 -t 15s`, `wait_time=10–50ms`）
+
+| 接口 | 请求数 | 失败数 | 吞吐 (req/s) | Avg (ms) | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `PUT /cache/[key] (warm)` | 400 | 0 | 27.19 | 2.94 | 3 | 5 | 6 | 7.46 |
+| `GET /cache/[key] GET` | 5,907 | 0 | 401.53 | 0.93 | 1 | 2 | 3 | 16.62 |
+| `PUT /cache/[key] PUT` | 1,667 | 0 | 113.32 | 0.94 | 1 | 2 | 3 | 5.68 |
+| `GET /metrics GET` | 812 | 0 | 55.20 | 0.97 | 1 | 2 | 3 | 6.01 |
+| **Aggregated** | **8,786** | **0 (0.00%)** | **597.24** | **1.03** | **1** | **2** | **4** | **16.62** |
+
+> 注：该压测配置了 20 并发虚拟用户与 10–50ms 思考时间，用于验证服务在持续混合负载下的零失败率与毫秒级尾延迟，非无思考时间的极限打满 RPS。
